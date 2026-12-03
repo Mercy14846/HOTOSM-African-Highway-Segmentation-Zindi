@@ -33,6 +33,13 @@ def read_rgb(path: str) -> np.ndarray:
     return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
 
+def find_file(root: str, name: str) -> str:
+    hits = sorted(glob.glob(os.path.join(root, "**", name), recursive=True), key=len)
+    if not hits:
+        raise FileNotFoundError(f"{name} not found under {root}")
+    return hits[0]
+
+
 def find_group_col(df: pd.DataFrame) -> str | None:
     for c in df.columns:
         if c.lower() in GROUP_CANDIDATES:
@@ -70,9 +77,13 @@ SHIFT = 4  # cv2 sub-pixel precision bits
 
 
 def draw_lines(lines: list[np.ndarray], size: int, scale: float, thickness: int) -> np.ndarray:
-    """Rasterise centrelines (given in original tile pixels) into a size x size mask."""
+    """Rasterise centrelines into a size x size mask.
+
+    Geometry uses continuous coords with (0, 0) at the top-left *corner* (pixel i spans
+    [i, i+1)); cv2 puts integer coords at pixel centres, hence the -0.5.
+    """
     m = np.zeros((size, size), np.uint8)
-    pts = [np.round(l * scale * (1 << SHIFT)).astype(np.int32).reshape(-1, 1, 2) for l in lines]
+    pts = [np.round((l * scale - 0.5) * (1 << SHIFT)).astype(np.int32).reshape(-1, 1, 2) for l in lines]
     if pts:
         cv2.polylines(m, pts, False, 1, thickness=max(1, int(thickness)), lineType=cv2.LINE_8, shift=SHIFT)
     return m

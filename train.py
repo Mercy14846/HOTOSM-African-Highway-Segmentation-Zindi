@@ -19,7 +19,7 @@ import torch
 from sklearn.model_selection import GroupKFold, KFold
 from tqdm import tqdm
 
-from src.data import GEOM_COL, ID_COL, MPP_COL, RoadDataset, find_group_col, index_images, parse_lines
+from src.data import GEOM_COL, ID_COL, MPP_COL, RoadDataset, find_file, find_group_col, index_images, parse_lines
 from src.graph import PostCfg, prob_to_lines
 from src.metric import BufferedF1
 from src.model import RoadLoss, build_model, predict_tta
@@ -30,9 +30,19 @@ def seed_all(s):
     os.environ["PYTHONHASHSEED"] = str(s)
 
 
-def make_folds(df, n_folds, seed):
+def make_folds(df, n_folds, seed, block=200):
     g = find_group_col(df)
     df = df.copy(); df["fold"] = -1
+    if g is None and df[ID_COL].str.match(r"ID_\d+$").all():
+        # no location column: tile IDs follow the source ordering, so contiguous ID
+        # blocks approximate spatial groups and keep neighbouring tiles together
+        g = "id_block"
+        df[g] = df[ID_COL].str[3:].astype(int) // block
+        rng = np.random.default_rng(seed)
+        blocks = df[g].unique(); perm = dict(zip(blocks, rng.permutation(len(blocks))))
+        df["fold"] = df[g].map(perm) % n_folds
+        print(f"folds from {len(blocks)} ID blocks of {block}: {df.fold.value_counts().sort_index().tolist()}")
+        return df
     if g is not None and df[g].nunique() >= n_folds:
         splitter = GroupKFold(n_folds).split(df, groups=df[g])
         print(f"folds grouped by '{g}': {df[g].value_counts().to_dict()}")
@@ -86,7 +96,7 @@ def main():
     seed_all(a.seed)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
 
-    df = pd.read_csv(os.path.join(a.data, "Train.csv"))
+    df = pd.read_csv(find_file(a.data, "Train.csv"))
     if a.limit:
         df = df.sample(min(a.limit, len(df)), random_state=a.seed)
     imgs = index_images(a.data)

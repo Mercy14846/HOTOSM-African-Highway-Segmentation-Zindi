@@ -16,7 +16,7 @@ import pandas as pd
 import torch
 from tqdm import tqdm
 
-from src.data import ID_COL, MPP_COL, index_images, lines_to_wkt, normalise, read_rgb
+from src.data import ID_COL, MPP_COL, find_file, index_images, lines_to_wkt, normalise, read_rgb
 from src.graph import PostCfg, prob_to_lines
 from src.model import build_model, predict_tta
 
@@ -38,8 +38,8 @@ def main():
     a = ap.parse_args()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
 
-    test = pd.read_csv(os.path.join(a.data, "Test.csv"))
-    sample = pd.read_csv(os.path.join(a.data, "SampleSubmission.csv"))
+    test = pd.read_csv(find_file(a.data, "Test.csv"))
+    sample = pd.read_csv(find_file(a.data, "SampleSubmission.csv"))
     imgs = index_images(a.data)
     post = json.load(open(a.post)) if os.path.exists(a.post) else {}
     alpha = post.pop("alpha", 1.0)

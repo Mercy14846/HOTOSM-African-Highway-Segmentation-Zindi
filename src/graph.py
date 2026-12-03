@@ -15,6 +15,7 @@ from scipy.spatial import cKDTree
 from shapely.geometry import LineString
 from skimage.morphology import remove_small_objects, skeletonize
 
+MAX_VERTICES = 4096  # per-tile limit stated in the starter notebook
 NB8 = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 
 
@@ -235,7 +236,8 @@ def prob_to_lines(prob: np.ndarray, tile_w: int, tile_h: int, mpp: float, cfg: P
         return []
     skel = skeletonize(mask)
     paths, _ = _trace(skel)
-    polys = [np.array([(c * sx, r * sy) for r, c in p], np.float64) for p in paths if len(p) > 1]
+    # model pixel centre (c + 0.5) -> continuous tile coords, (0, 0) = top-left corner
+    polys = [np.array([((c + 0.5) * sx, (r + 0.5) * sy) for r, c in p], np.float64) for p in paths if len(p) > 1]
     to_px = 1.0 / mpp  # metres -> tile px
     polys = _prune(polys, cfg.spur_m * to_px, cfg.min_len_m * to_px)
     polys = _bridge(polys, cfg.gap_m * to_px)
@@ -249,4 +251,11 @@ def prob_to_lines(prob: np.ndarray, tile_w: int, tile_h: int, mpp: float, cfg: P
         p[:, 1] = p[:, 1].clip(0, tile_h)
         if len(p) >= 2 and _length(p) > 0:
             out.append(p)
+    # the scorer accepts at most MAX_VERTICES per tile: keep the longest lines first
+    if sum(len(p) for p in out) > MAX_VERTICES:
+        kept, left = [], MAX_VERTICES
+        for p in sorted(out, key=_length, reverse=True):
+            if len(p) <= left:
+                kept.append(p); left -= len(p)
+        out = kept
     return out

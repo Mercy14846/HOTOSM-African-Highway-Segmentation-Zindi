@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 
-from src.data import GEOM_COL, ID_COL, MPP_COL, parse_lines
+from src.data import GEOM_COL, ID_COL, MPP_COL, find_file, parse_lines
 from src.graph import PostCfg, prob_to_lines
 from src.metric import BufferedF1, apls_proxy
 
@@ -42,7 +42,7 @@ def main():
     ap.add_argument("--oof", nargs="+", default=sorted(glob.glob("outputs/*_oof.npz")))
     ap.add_argument("--sample", type=int, default=1500)
     a = ap.parse_args()
-    df = pd.read_csv(os.path.join(a.data, "Train.csv")).set_index(ID_COL)
+    df = pd.read_csv(find_file(a.data, "Train.csv")).set_index(ID_COL)
     items = []
     for f in a.oof:
         z = np.load(f)
