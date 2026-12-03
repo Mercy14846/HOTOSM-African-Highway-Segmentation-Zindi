@@ -35,8 +35,9 @@ def main():
     ap.add_argument("--tta", type=int, default=8)
     ap.add_argument("--bs", type=int, default=16)
     ap.add_argument("--out", default="outputs/submission.csv")
+    ap.add_argument("--device", default=None, help="cpu to leave the GPU free for training")
     a = ap.parse_args()
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = a.device or ("cuda" if torch.cuda.is_available() else "cpu")
 
     test = pd.read_csv(find_file(a.data, "Test.csv"))
     sample = pd.read_csv(find_file(a.data, "SampleSubmission.csv"))
