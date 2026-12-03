@@ -23,10 +23,10 @@ CONFIGS = [(a.split(":")[0], a.split(":")[1], int(a.split(":")[2]), int(a.split(
 ]
 for arch, enc, size, bs in CONFIGS:
     try:
-        m = build_model(arch, enc).cuda().to(memory_format=torch.channels_last)
+        m = build_model(arch, enc).cuda()
         opt = torch.optim.AdamW(m.parameters(), 1e-4); crit = RoadLoss(w_cl=float(os.environ.get("CL", "0.5")))
         scaler = torch.amp.GradScaler()
-        x = torch.randn(bs, 3, size, size, device="cuda").to(memory_format=torch.channels_last)
+        x = torch.randn(bs, 3, size, size, device="cuda")
         y = (torch.rand(bs, 2, size, size, device="cuda") > 0.95).float()
         torch.cuda.reset_peak_memory_stats()
         for i in range(13):

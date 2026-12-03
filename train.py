@@ -82,7 +82,7 @@ def main():
     ap.add_argument("--arch", default="unet")
     ap.add_argument("--encoder", default="tu-efficientnet_b4")
     ap.add_argument("--size", type=int, default=512)
-    ap.add_argument("--bs", type=int, default=8)
+    ap.add_argument("--bs", type=int, default=6)
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--width_m", type=float, default=4.0)
@@ -95,6 +95,11 @@ def main():
     a = ap.parse_args()
     seed_all(a.seed)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
+    if dev == "cuda":
+        torch.backends.cudnn.benchmark = True
+        # on Windows an over-large batch silently spills into shared RAM and runs ~10x
+        # slower; cap memory so it fails loudly with OOM instead
+        torch.cuda.set_per_process_memory_fraction(0.95)
 
     df = pd.read_csv(find_file(a.data, "Train.csv"))
     if a.limit:
