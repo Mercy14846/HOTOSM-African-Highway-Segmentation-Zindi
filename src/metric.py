@@ -15,7 +15,7 @@ import numpy as np
 
 from .data import draw_lines
 
-UPS = 4  # rasterise at 4x for sub-pixel accuracy
+UPS = 4
 
 
 def _raster(lines, w, h):
