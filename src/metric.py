@@ -54,8 +54,7 @@ def _graph(lines):
 
 
 def apls_proxy(pred_lines, gt_lines, n_pairs: int = 30, snap_px: float = 8.0, seed: int = 0) -> float | None:
-    """Simplified one-directional APLS: sample GT node pairs, snap to nearest pred node,
-    compare shortest-path lengths. Returns None when GT has too little structure."""
+
     G = _graph(gt_lines)
     if G.number_of_nodes() < 2:
         return None
