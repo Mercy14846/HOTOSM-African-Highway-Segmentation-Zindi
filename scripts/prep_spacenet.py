@@ -73,6 +73,7 @@ def main():
     ap.add_argument("--src", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--max_nodata", type=float, default=0.2)
+    ap.add_argument("--prefix", default="SN3K", help="tile-ID prefix; image numbers repeat across cities")
     a = ap.parse_args()
     os.makedirs(os.path.join(a.out, "images"), exist_ok=True)
     tifs = sorted(glob.glob(os.path.join(a.src, "**", "PS-RGB", "*.tif"), recursive=True))
@@ -105,7 +106,7 @@ def main():
                     for g in geoms:
                         if g.geom_type == "LineString" and not g.is_empty and g.length > 0:
                             parts.append(np.asarray(g.coords)[:, :2] - [x0, y0])
-                cid = f"SN3K_{img_id}_{y0}_{x0}"
+                cid = f"{a.prefix}_{img_id}_{y0}_{x0}"
                 cv2.imwrite(os.path.join(a.out, "images", cid + ".png"), cv2.cvtColor(crop, cv2.COLOR_RGB2BGR))
                 rows.append({"ID": cid, "geometry": lines_to_wkt(parts), "metres_per_pixel": round(mpp, 4)})
     df = pd.DataFrame(rows)
