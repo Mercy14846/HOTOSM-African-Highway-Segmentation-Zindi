@@ -57,6 +57,12 @@ Zindi Data tab and extract them all into `data/` (images may sit in any subfolde
 .\.venv\Scripts\python train.py --fold 2 --epochs 30
 # tune post-processing on out-of-fold predictions
 .\.venv\Scripts\python tune_post.py
+# optional: pretrain on SpaceNet 3 Khartoum roads (CC BY-SA 4.0, organiser-approved)
+# download SN3_roads_train_AOI_5_Khartoum.tar.gz from the public spacenet-dataset S3 bucket,
+# extract PS-RGB/ and geojson_roads/, then:
+.\.venv\Scripts\python scripts\prep_spacenet.py --src <AOI_5_Khartoum> --out <sn3_tiles>
+.\.venv\Scripts\python train.py --data <sn3_tiles> --full --epochs 12 --width_m 2.5 --out outputs/sn3pre
+.\.venv\Scripts\python train.py --fold 0 --epochs 16 --width_m 2.5 --init outputs/sn3pre/unet_tu-efficientnet_b4_512_full_s42.pth --out outputs/sn3ft
 # predict with every checkpoint in outputs/
 .\.venv\Scripts\python predict.py --out outputs/submission.csv
 ```
