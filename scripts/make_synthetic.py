@@ -1,7 +1,3 @@
-"""Make a tiny fake dataset with the competition's file layout, for smoke-testing the pipeline.
-
-    python scripts/make_synthetic.py data_synth
-"""
 import os
 import sys
 
