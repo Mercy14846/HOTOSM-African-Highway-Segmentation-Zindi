@@ -35,6 +35,8 @@ def main():
     ap.add_argument("--tta", type=int, default=8)
     ap.add_argument("--bs", type=int, default=16)
     ap.add_argument("--out", default="outputs/submission.csv")
+    ap.add_argument("--save_probs", default=None, help="write averaged test probabilities (npz) for re-use")
+    ap.add_argument("--load_probs", default=None, help="skip the models and vectorise saved probabilities")
     ap.add_argument("--device", default=None, help="cpu to leave the GPU free for training")
     a = ap.parse_args()
     dev = a.device or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -50,6 +52,8 @@ def main():
     mpp = dict(zip(test[ID_COL], test[MPP_COL]))
     ids = list(sample[ID_COL])
     probs = {}
+    if a.load_probs:
+        z = np.load(a.load_probs); probs = {k: z[k].astype(np.float32) for k in z.files}; a.ckpts = []
     for ck in a.ckpts:
         arch, enc, size = parse_run(ck)
         model = build_model(arch, enc, pretrained=False).to(dev).eval()
@@ -64,6 +68,8 @@ def main():
                 probs[i] = probs.get(i, 0) + pi / len(a.ckpts)
         del model; torch.cuda.empty_cache()
 
+    if a.save_probs:
+        np.savez_compressed(a.save_probs, **{k: v.astype(np.float16) for k, v in probs.items()})
     rows = []
     for i in tqdm(ids, desc="vectorise"):
         h, w = read_rgb(imgs[i]).shape[:2]

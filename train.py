@@ -90,6 +90,8 @@ def main():
     ap.add_argument("--cl_weight", type=float, default=0.5)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--deterministic", action="store_true",
+                    help="bit-reproducible GPU training (slower); use for final/code-review runs")
     ap.add_argument("--full", action="store_true", help="train on all data (no validation)")
     ap.add_argument("--init", default=None, help="checkpoint to start from (e.g. SpaceNet pretraining)")
     ap.add_argument("--limit", type=int, default=0, help="debug: use only N tiles")
@@ -97,7 +99,11 @@ def main():
     seed_all(a.seed)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     if dev == "cuda":
-        torch.backends.cudnn.benchmark = True
+        torch.backends.cudnn.benchmark = not a.deterministic
+        if a.deterministic:
+            os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+            torch.backends.cudnn.deterministic = True
+            torch.use_deterministic_algorithms(True, warn_only=True)
         # on Windows an over-large batch silently spills into shared RAM and runs ~10x
         # slower; cap memory so it fails loudly with OOM instead
         torch.cuda.set_per_process_memory_fraction(0.95)
