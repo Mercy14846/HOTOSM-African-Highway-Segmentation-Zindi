@@ -9,7 +9,49 @@ ARCHS = {"unet": smp.Unet, "unetpp": smp.UnetPlusPlus, "upernet": smp.UPerNet,
          "segformer": smp.Segformer, "fpn": smp.FPN}
 
 
+def _up(cin, cout):
+    return torch.nn.Sequential(torch.nn.ConvTranspose2d(cin, cout, 2, 2), torch.nn.BatchNorm2d(cout), torch.nn.GELU())
+
+
+def _conv(cin, cout, stride=1):
+    return torch.nn.Sequential(torch.nn.Conv2d(cin, cout, 3, stride, 1, bias=False), torch.nn.BatchNorm2d(cout),
+                               torch.nn.ReLU(inplace=True))
+
+
+class SamRoad(torch.nn.Module):
+    """SAM ViT image encoder (stride 16, 256-ch neck) with a SAM-Road-style transposed-conv decoder.
+    A small conv stem at strides 1/2/4 adds back the fine detail the 16x patches lose, since
+    centreline localisation is where our errors are."""
+
+    def __init__(self, encoder="samvit_base_patch16", pretrained=True, img_size=512):
+        super().__init__()
+        import timm
+        name = encoder if "." in encoder else encoder + ".sa1b"
+        self.vit = timm.create_model(name, pretrained=pretrained, img_size=img_size)
+        self.vit.set_grad_checkpointing(True)
+        self.stem1 = torch.nn.Sequential(_conv(3, 32), _conv(32, 32))  # 1/1
+        self.stem2 = torch.nn.Sequential(_conv(32, 64, 2), _conv(64, 64))  # 1/2
+        self.stem4 = torch.nn.Sequential(_conv(64, 96, 2), _conv(96, 96))  # 1/4
+        self.up8, self.up4 = _up(256, 192), _up(192, 128)
+        self.fuse4 = _conv(128 + 96, 128)
+        self.up2 = _up(128, 64)
+        self.fuse2 = _conv(64 + 64, 64)
+        self.up1 = _up(64, 32)
+        self.fuse1 = _conv(32 + 32, 32)
+        self.head = torch.nn.Conv2d(32, 2, 1)
+
+    def forward(self, x):
+        s1 = self.stem1(x); s2 = self.stem2(s1); s4 = self.stem4(s2)
+        f = self.vit.forward_features(x)
+        f = self.fuse4(torch.cat([self.up4(self.up8(f)), s4], 1))
+        f = self.fuse2(torch.cat([self.up2(f), s2], 1))
+        f = self.fuse1(torch.cat([self.up1(f), s1], 1))
+        return self.head(f)
+
+
 def build_model(arch: str = "unet", encoder: str = "tu-efficientnet_b4", pretrained: bool = True) -> torch.nn.Module:
+    if arch == "samroad":
+        return SamRoad(encoder, pretrained)
     kw = dict(encoder_name=encoder, encoder_weights="imagenet" if pretrained else None, in_channels=3, classes=2)
     if arch in ("unet", "unetpp"):
         kw["decoder_attention_type"] = "scse"

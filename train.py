@@ -85,6 +85,7 @@ def main():
     ap.add_argument("--bs", type=int, default=6)
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--enc_lr_mult", type=float, default=1.0, help="LR multiplier for a samroad ViT encoder")
     ap.add_argument("--width_m", type=float, default=4.0)
     ap.add_argument("--cl_weight", type=float, default=0.5)
     ap.add_argument("--workers", type=int, default=4)
@@ -124,9 +125,12 @@ def main():
     if a.init:
         model.load_state_dict(torch.load(a.init, map_location=dev), strict=False)
     crit = RoadLoss(w_cl=a.cl_weight)
-    opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
+    enc = [p for n, p in model.named_parameters() if n.startswith("vit.")]
+    rest = [p for n, p in model.named_parameters() if not n.startswith("vit.")]
+    groups = [{"params": rest, "lr": a.lr}] + ([{"params": enc, "lr": a.lr * a.enc_lr_mult}] if enc else [])
+    opt = torch.optim.AdamW(groups, lr=a.lr, weight_decay=1e-4)
     steps = a.epochs * len(tl)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=steps, pct_start=0.05)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, [g["lr"] for g in groups], total_steps=steps, pct_start=0.05)
     scaler = torch.amp.GradScaler(enabled=dev == "cuda")
     cfg = PostCfg()
     best, log = -1, []
