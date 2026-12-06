@@ -27,7 +27,18 @@ class SamRoad(torch.nn.Module):
         super().__init__()
         import timm
         name = encoder if "." in encoder else encoder + ".sa1b"
-        self.vit = timm.create_model(name, pretrained=pretrained, img_size=img_size)
+        self.vit = timm.create_model(name, pretrained=False, img_size=img_size)
+        if pretrained:  # SAM weights are for 1024 px: resample position embeddings to our size
+            sd = timm.create_model(name, pretrained=True).state_dict()
+            own = self.vit.state_dict()
+            for k, v in sd.items():
+                if k == "pos_embed" and v.shape != own[k].shape:
+                    sd[k] = F.interpolate(v.permute(0, 3, 1, 2), size=own[k].shape[1:3], mode="bicubic",
+                                          align_corners=False).permute(0, 2, 3, 1)
+                elif "rel_pos" in k and v.shape != own[k].shape:
+                    sd[k] = F.interpolate(v.T[None], size=own[k].shape[0], mode="linear",
+                                          align_corners=False)[0].T
+            self.vit.load_state_dict(sd)
         self.vit.set_grad_checkpointing(True)
         self.stem1 = torch.nn.Sequential(_conv(3, 32), _conv(32, 32))  # 1/1
         self.stem2 = torch.nn.Sequential(_conv(32, 64, 2), _conv(64, 64))  # 1/2
