@@ -61,11 +61,26 @@ def pixel_lines(geojson_path, ds):
     return lines
 
 
-def metres_per_pixel(ds):
+def pixel_size_m(ds):
+    """Ground size (x, y) of one pixel in metres. Geographic rasters have square pixels in
+    degrees, which are narrower east-west than north-south away from the equator."""
     if ds.crs and ds.crs.is_geographic:
         lat = (ds.bounds.top + ds.bounds.bottom) / 2
-        return abs(ds.transform.a) * 111320 * np.cos(np.radians(lat))
-    return abs(ds.transform.a)
+        return abs(ds.transform.a) * 111320 * np.cos(np.radians(lat)), abs(ds.transform.e) * 110950
+    return abs(ds.transform.a), abs(ds.transform.e)
+
+
+def make_square(rgb, lines, mx, my):
+    """Resample so pixels are square on the ground (my metres each), scaling line coords to match."""
+    sx = mx / my
+    if abs(sx - 1) < 0.02:
+        return rgb, lines
+    H, W = rgb.shape[:2]
+    newW = int(round(W * sx))
+    rgb = cv2.resize(rgb, (newW, H), interpolation=cv2.INTER_AREA)
+    sx = newW / W
+    lines = [LineString([(x * sx, y) for x, y in l.coords]) for l in lines]
+    return rgb, lines
 
 
 def main():
@@ -88,8 +103,9 @@ def main():
         with rasterio.open(t) as ds:
             img = to_uint8(ds.read([1, 2, 3]))
             lines = pixel_lines(gjs[img_id], ds)
-            mpp = metres_per_pixel(ds)
-        rgb = img.transpose(1, 2, 0)
+            mx, my = pixel_size_m(ds)
+        rgb, lines = make_square(img.transpose(1, 2, 0), lines, mx, my)
+        mpp = my if abs(mx / my - 1) >= 0.02 else mx
         H, W = rgb.shape[:2]
         net = unary_union(lines) if lines else None
         ys = np.linspace(0, H - CROP, max(1, int(np.ceil(H / CROP))), dtype=int)
