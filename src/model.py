@@ -60,7 +60,63 @@ class SamRoad(torch.nn.Module):
         return self.head(f)
 
 
+class DinoRoad(torch.nn.Module):
+    """DINOv3 ViT (satellite SAT-493M weights) with a light multi-level decoder.
+    Four intermediate blocks are projected and spread over strides 4/8/16 (ViT-Adapter-lite),
+    plus a conv stem for full-resolution detail. The first `freeze` blocks stay frozen so
+    ViT-L trains in 8 GB."""
+
+    IMNET = ((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
+
+    def __init__(self, encoder="vit_large_patch16_dinov3", pretrained=True, img_size=512, freeze=12):
+        super().__init__()
+        import timm
+        name = encoder if "." in encoder else encoder + ".sat493m"
+        self.vit = timm.create_model(name, pretrained=pretrained, img_size=img_size, num_classes=0)
+        self.vit.set_grad_checkpointing(True)
+        n, d = len(self.vit.blocks), self.vit.embed_dim
+        self.idx = [n // 4 - 1, n // 2 - 1, 3 * n // 4 - 1, n - 1]
+        for p in self.vit.patch_embed.parameters():
+            p.requires_grad = False
+        for b in self.vit.blocks[:freeze]:
+            for p in b.parameters():
+                p.requires_grad = False
+        cfg = self.vit.pretrained_cfg
+        # dataset normalises with ImageNet stats; convert to this encoder's own stats
+        scale = torch.tensor(self.IMNET[1]) / torch.tensor(cfg["std"])
+        shift = (torch.tensor(self.IMNET[0]) - torch.tensor(cfg["mean"])) / torch.tensor(cfg["std"])
+        self.register_buffer("scale", scale.view(1, 3, 1, 1), persistent=False)
+        self.register_buffer("shift", shift.view(1, 3, 1, 1), persistent=False)
+        self.proj = torch.nn.ModuleList([torch.nn.Sequential(torch.nn.Conv2d(d, 256, 1, bias=False),
+                                                             torch.nn.BatchNorm2d(256)) for _ in range(4)])
+        self.f16 = _conv(512, 256)
+        self.l8, self.up16 = _up(256, 128), _up(256, 128)
+        self.f8 = _conv(256, 192)
+        self.l4 = torch.nn.Sequential(_up(256, 128), _up(128, 64))
+        self.up8 = _up(192, 128)
+        self.stem1 = torch.nn.Sequential(_conv(3, 32), _conv(32, 32))
+        self.stem2 = torch.nn.Sequential(_conv(32, 64, 2), _conv(64, 64))
+        self.stem4 = torch.nn.Sequential(_conv(64, 64, 2), _conv(64, 64))
+        self.f4 = _conv(128 + 64 + 64, 128)
+        self.up4, self.f2 = _up(128, 64), _conv(128, 64)
+        self.up2, self.f1 = _up(64, 32), _conv(64, 32)
+        self.head = torch.nn.Conv2d(32, 2, 1)
+
+    def forward(self, x):
+        s1 = self.stem1(x); s2 = self.stem2(s1); s4 = self.stem4(s2)
+        h = self.vit.forward_intermediates(x * self.scale + self.shift, indices=self.idx, intermediates_only=True)
+        p1, p2, p3, p4 = [pr(t) for pr, t in zip(self.proj, h)]
+        f = self.f16(torch.cat([p3, p4], 1))
+        f = self.f8(torch.cat([self.up16(f), self.l8(p2)], 1))
+        f = self.f4(torch.cat([self.up8(f), self.l4(p1), s4], 1))
+        f = self.f2(torch.cat([self.up4(f), s2], 1))
+        f = self.f1(torch.cat([self.up2(f), s1], 1))
+        return self.head(f)
+
+
 def build_model(arch: str = "unet", encoder: str = "tu-efficientnet_b4", pretrained: bool = True) -> torch.nn.Module:
+    if arch == "dinoroad":
+        return DinoRoad(encoder, pretrained)
     if arch == "samroad":
         return SamRoad(encoder, pretrained)
     kw = dict(encoder_name=encoder, encoder_weights="imagenet" if pretrained else None, in_channels=3, classes=2)
