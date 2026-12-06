@@ -28,6 +28,8 @@ class PostCfg:
     gap_m: float = 8.0         # bridge endpoint gaps up to this
     edge_m: float = 4.0        # snap dangling ends within this distance to the tile border
     simplify_px: float = 0.75  # Douglas-Peucker tolerance, original pixels
+    thr_low: float = 0.0       # hysteresis: keep pixels above this if connected to > thr (0 = off)
+    tjunc_m: float = 0.0       # snap dangling ends onto the side of another road within this (0 = off)
 
 
 # ------------------------------------------------------------- skeleton graph
@@ -201,6 +203,46 @@ def _bridge(polys, gap_px):
     return polys + new
 
 
+def _snap_tjunctions(polys, gap_px):
+    """Join a dangling end to the nearest point on another polyline's side (T-junction),
+    splitting that polyline there so the joint is a real graph node."""
+    if gap_px <= 0 or len(polys) < 2:
+        return polys
+    polys = [p.copy() for p in polys]
+    for _ in range(len(polys)):
+        done = True
+        for i, pa, da in _endpoints(polys):
+            best = None
+            for j, q in enumerate(polys):
+                if j == i or len(q) < 2:
+                    continue
+                a, b = q[:-1], q[1:]
+                ab = b - a
+                L2 = (ab ** 2).sum(1)
+                t = np.clip(((pa - a) * ab).sum(1) / np.maximum(L2, 1e-9), 0, 1)
+                proj = a + t[:, None] * ab
+                d = np.hypot(*(proj - pa).T)
+                k = int(d.argmin())
+                if d[k] == 0 or d[k] > gap_px or (best and d[k] >= best[0]):
+                    continue
+                v = (proj[k] - pa) / d[k]
+                if np.dot(v, da) < 0.5:
+                    continue
+                best = (d[k], j, k, proj[k])
+            if best is None:
+                continue
+            _, j, k, x = best
+            q = polys[j]
+            polys[j] = np.vstack([q[:k + 1], x[None]])
+            polys.append(np.vstack([x[None], q[k + 1:]]))
+            polys.append(np.stack([pa, x]))
+            done = False
+            break  # endpoints changed; recompute
+        if done:
+            break
+    return [p for p in polys if len(p) >= 2 and _length(p) > 0]
+
+
 def _extend_to_edge(polys, size_xy, edge_px):
     if edge_px <= 0:
         return polys
@@ -228,6 +270,10 @@ def prob_to_lines(prob: np.ndarray, tile_w: int, tile_h: int, mpp: float, cfg: P
     sx, sy = tile_w / W, tile_h / H             # model px -> tile px
     m_per_model_px = mpp * sx
     mask = prob > cfg.thr
+    if 0 < cfg.thr_low < cfg.thr:
+        lab, n = ndimage.label(prob > cfg.thr_low, structure=np.ones((3, 3)))
+        keep = np.zeros(n + 1, bool); keep[np.unique(lab[mask])] = True; keep[0] = False
+        mask = keep[lab]
     mask = ndimage.binary_closing(mask, structure=np.ones((3, 3)))
     min_area = int(cfg.min_area_m2 / (m_per_model_px ** 2))
     if min_area > 1:
@@ -241,6 +287,7 @@ def prob_to_lines(prob: np.ndarray, tile_w: int, tile_h: int, mpp: float, cfg: P
     to_px = 1.0 / mpp  # metres -> tile px
     polys = _prune(polys, cfg.spur_m * to_px, cfg.min_len_m * to_px)
     polys = _bridge(polys, cfg.gap_m * to_px)
+    polys = _snap_tjunctions(polys, cfg.tjunc_m * to_px)
     polys = _extend_to_edge(polys, (tile_w, tile_h), cfg.edge_m * to_px)
     out = []
     for p in polys:
