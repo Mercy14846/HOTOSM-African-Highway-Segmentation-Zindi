@@ -7,10 +7,13 @@ Extracts road centrelines from 256×256 aerial tiles and writes them as
 - Closes 13 December 2026, 22:55
 - Author: Mercy14846
 
-**Status (7 Dec 2026).** Best public score **0.53838**
+**Status (7 Dec 2026).** Documented submission: public score **0.53838**
 (centreline F1 0.5592, APLS 0.5324, TOPO F1 0.4953), from
 `submission_sn3all_t3_tj8.csv`. Everything below describes that submission unless
 it is marked *experimental*.
+
+**Newer best, still being developed:** a single DINOv3 fold scored **0.55579**. The method and
+steps below will switch to DINOv3 once its 3-fold version is final.
 
 ## Data and pretrained models
 
@@ -56,6 +59,7 @@ which broke roads apart and scored lower.
 | 4-city pretraining, threshold 0.4 (`sn3all_ensemble`) | 0.52826 | 0.5595 | 0.5285 | 0.4498 |
 | **4-city, threshold 0.3, T-junctions 8 m (`sn3all_t3_tj8`)** | **0.53838** | 0.5592 | 0.5324 | 0.4953 |
 | 4-city, threshold 0.3, T-junctions 15 m, hysteresis (`sn3all_t3_tj15_hys2`) | 0.53707 | 0.5544 | 0.5269 | 0.5090 |
+| **DINOv3 fold 0, threshold 0.4, T-junctions 8 m (`dino_f0_t4_tj8`)** | **0.55579** | 0.5743 | 0.5574 | 0.5071 |
 
 Local fold F1 of the best model: 0.4995, 0.4938, 0.4991.
 
@@ -140,12 +144,21 @@ New runs can add `--deterministic`, which is slower.
 
 ## Experimental models
 
-Neither is part of a submission yet. Each trains fold 0 first and has to beat the current 0.4995 F1.
+Each trains fold 0 first and has to beat the current 0.4995 F1.
 
 | Model | Command options | Fold 0 F1 |
 | --- | --- | --- |
 | DINOv3 ViT-L satellite | `--arch dinoroad --encoder vit_large_patch16_dinov3 --epochs 12 --bs 4 --enc_lr_mult 0.1` | **0.5151** |
 | SAM ViT-B | `--arch samroad --encoder samvit_base_patch16 --epochs 12 --bs 4 --enc_lr_mult 0.1` | paused after 3 epochs |
+
+The DINOv3 fold 0 submission was written with:
+
+```powershell
+.\.venv\Scripts\python predict.py --ckpts outputs/dino/dinoroad_vit_large_patch16_dinov3_512_f0_s42.pth --post configs/post_t3_tj8.json --bs 8 --save_probs outputs/dino/test_probs_f0.npz --out outputs/submission_dino_f0.csv
+```
+```powershell
+.\.venv\Scripts\python predict.py --load_probs outputs/dino/test_probs_f0.npz --post configs/post_t4_tj8.json --out outputs/submission_dino_f0_t4_tj8.csv
+```
 
 Add `--state_dir <folder>` to save after every epoch and resume after an interruption.
 
