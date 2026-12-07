@@ -94,6 +94,7 @@ def main():
                     help="bit-reproducible GPU training (slower); use for final/code-review runs")
     ap.add_argument("--full", action="store_true", help="train on all data (no validation)")
     ap.add_argument("--init", default=None, help="checkpoint to start from (e.g. SpaceNet pretraining)")
+    ap.add_argument("--state_dir", default=None, help="save full training state here every epoch and resume from it")
     ap.add_argument("--limit", type=int, default=0, help="debug: use only N tiles")
     a = ap.parse_args()
     seed_all(a.seed)
@@ -139,8 +140,19 @@ def main():
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, [g["lr"] for g in groups], total_steps=steps, pct_start=0.05)
     scaler = torch.amp.GradScaler(enabled=dev == "cuda")
     cfg = PostCfg()
-    best, log = -1, []
-    for ep in range(a.epochs):
+    best, log, start = -1, [], 0
+    state = os.path.join(a.state_dir, run + "_state.pt") if a.state_dir else None
+    if state:
+        os.makedirs(a.state_dir, exist_ok=True)
+    if state and os.path.exists(state):
+        st = torch.load(state, map_location="cpu", weights_only=False)
+        model.load_state_dict(st["model"]); opt.load_state_dict(st["opt"])
+        sched.load_state_dict(st["sched"]); scaler.load_state_dict(st["scaler"])
+        best, log, start = st["best"], st["log"], st["epoch"] + 1
+        torch.manual_seed(a.seed + start)  # new shuffles/augmentations, not epoch 0's again
+        del st
+        print("resumed at epoch", start)
+    for ep in range(start, a.epochs):
         model.train(); t0 = time.time(); tot = 0
         for x, y, _ in tqdm(tl, desc=f"ep{ep}", leave=False):
             x, y = x.to(dev, non_blocking=True), y.to(dev, non_blocking=True)
@@ -161,7 +173,11 @@ def main():
                 torch.save(model.state_dict(), os.path.join(a.out, run + ".pth"))
         elif vl is None:
             torch.save(model.state_dict(), os.path.join(a.out, run + ".pth"))
-        log.append(rec); print(json.dumps(rec))
+        log.append(rec); print(json.dumps(rec), flush=True)
+        if state:  # write then rename, so a shutdown mid-save cannot corrupt the last good state
+            torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
+                        "scaler": scaler.state_dict(), "best": best, "log": log, "epoch": ep}, state + ".tmp")
+            os.replace(state + ".tmp", state)
     if vl is not None:
         model.load_state_dict(torch.load(os.path.join(a.out, run + ".pth"), map_location=dev))
         final = evaluate(model, vl, va, dev, cfg, n_tta=8, save_probs=os.path.join(a.out, run + "_oof.npz"))

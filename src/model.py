@@ -78,6 +78,9 @@ class DinoRoad(torch.nn.Module):
         self.idx = [n // 4 - 1, n // 2 - 1, 3 * n // 4 - 1, n - 1]
         for p in self.vit.patch_embed.parameters():
             p.requires_grad = False
+        for n_, p in self.vit.named_parameters():
+            if "." not in n_:  # cls/register tokens: trainable ones would drag gradients through frozen blocks
+                p.requires_grad = False
         for b in self.vit.blocks[:freeze]:
             for p in b.parameters():
                 p.requires_grad = False
