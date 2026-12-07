@@ -53,7 +53,7 @@ def main():
     ids = list(sample[ID_COL])
     probs = {}
     if a.load_probs:
-        z = np.load(a.load_probs); probs = {k: z[k].astype(np.float32) for k in z.files}; a.ckpts = []
+        z = np.load(a.load_probs); probs = {k: z[k] for k in z.files}; a.ckpts = []
     for ck in a.ckpts:
         arch, enc, size = parse_run(ck)
         model = build_model(arch, enc, pretrained=False).to(dev).eval()
@@ -69,11 +69,14 @@ def main():
         del model; torch.cuda.empty_cache()
 
     if a.save_probs:
-        np.savez_compressed(a.save_probs, **{k: v.astype(np.float16) for k, v in probs.items()})
+        for k in probs:  # in place: float16 halves memory, and matches a later --load_probs run exactly
+            probs[k] = probs[k].astype(np.float16)
+        np.savez_compressed(a.save_probs, **probs)
     rows = []
     for i in tqdm(ids, desc="vectorise"):
         h, w = read_rgb(imgs[i]).shape[:2]
-        p = alpha * probs[i][0] + (1 - alpha) * probs[i][1]
+        q = probs[i].astype(np.float32)
+        p = alpha * q[0] + (1 - alpha) * q[1]
         rows.append({ID_COL: i, "geometry": lines_to_wkt(prob_to_lines(p, w, h, float(mpp[i]), cfg)), MPP_COL: ""})
     sub = pd.DataFrame(rows)[list(sample.columns)]
     os.makedirs(os.path.dirname(a.out), exist_ok=True)

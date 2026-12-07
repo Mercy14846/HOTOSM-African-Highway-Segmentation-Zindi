@@ -144,8 +144,8 @@ Neither is part of a submission yet. Each trains fold 0 first and has to beat th
 
 | Model | Command options | Fold 0 F1 |
 | --- | --- | --- |
-| DINOv3 ViT-L satellite | `--arch dinoroad --encoder vit_large_patch16_dinov3 --epochs 12 --bs 4 --enc_lr_mult 0.1` | training |
-| SAM ViT-B | `--arch samroad --encoder samvit_base_patch16 --epochs 12 --bs 4 --enc_lr_mult 0.1` | queued |
+| DINOv3 ViT-L satellite | `--arch dinoroad --encoder vit_large_patch16_dinov3 --epochs 12 --bs 4 --enc_lr_mult 0.1` | **0.5151** |
+| SAM ViT-B | `--arch samroad --encoder samvit_base_patch16 --epochs 12 --bs 4 --enc_lr_mult 0.1` | paused after 3 epochs |
 
 Add `--state_dir <folder>` to save after every epoch and resume after an interruption.
 
