@@ -1,82 +1,173 @@
-# HOTOSM African Highway Segmentation — Zindi
+# HOTOSM African Highway Segmentation (Zindi)
 
-Road-centreline extraction from 256×256 aerial tiles →
+Extracts road centrelines from 256×256 aerial tiles and writes them as
 `MULTILINESTRING` in tile pixel coordinates.
-Challenge: <https://zindi.world/competitions/hotosm-african-highway-segmentation>
-(closes **13 Dec 2026**).
 
-## Compliance (read first)
+- Challenge: <https://zindi.world/competitions/hotosm-african-highway-segmentation>
+- Closes 13 December 2026, 22:55
+- Author: Mercy14846
 
-- **No test labels, ever.** Per Zindi staff (2 Dec 2026): obtaining or reconstructing
-  road labels for test imagery from any source (OSM, Overture, Google, etc.) is
-  prohibited, for matching *or* training/fine-tuning, even if openly licensed.
-  This repo never downloads OSM or any vector data for test areas.
-- Training data: competition `Train` only, plus the organiser-listed externals
-  **SpaceNet 3 Roads (CC BY-SA 4.0)** and **SROADEX (CC BY 4.0)** if used.
-- Pretrained weights: ImageNet weights from `timm` (openly available).
-  DINOv3 checkpoints are **not used** until organisers confirm they are allowed.
-- Code must be private to the team (no sharing outside the team). Keep this
-  GitHub repo **private** until the challenge ends.
-- Seeds are fixed (`--seed`) so results reproduce for code review.
+**Status (7 Dec 2026).** Best public score **0.53838**
+(centreline F1 0.5592, APLS 0.5324, TOPO F1 0.4953), from
+`submission_sn3all_t3_tj8.csv`. Everything below describes that submission unless
+it is marked *experimental*.
 
-## Approach
+## Data and pretrained models
 
-1. **Segmentation**: U-Net (scSE attention) with a timm encoder, input
-   upsampled 256→512 so thin roads span more pixels. Two output channels:
-   a road band (~4 m wide) and a thin centreline core (~1.5 m), both set in
-   metres via `metres_per_pixel` so all resolutions get comparable labels.
-2. **Loss**: BCE + Dice + soft-clDice (rewards connected, topology-correct
-   centrelines; helps APLS/TOPO).
-3. **Validation**: folds grouped by city when Train.csv has a city/region column,
-   matching the unseen-region test set. Heavy colour/blur/JPEG augmentation
-   for robustness to new imagery sources.
-4. **Vectorising**: threshold → skeletonise → trace a pixel graph → merge
-   junction blobs → prune spurs and fragments → bridge gaps → snap to tile edge
-   → simplify. All parameters are tuned on out-of-fold predictions (`tune_post.py`)
-   against a local copy of the buffered-F1 metric plus an APLS proxy.
-5. **Inference**: 8× dihedral TTA, averaged across folds/encoders/seeds.
+| Source | Licence | Used for | In best submission |
+| --- | --- | --- | --- |
+| Challenge `Train` tiles | CC BY-SA 4.0 | Training and validation | Yes |
+| SpaceNet 3 Roads: Khartoum, Paris, Shanghai, Las Vegas | CC BY-SA 4.0 | Pretraining only | Yes |
+| timm `efficientnet_b4` (ra2_in1k), ImageNet | Public weights | U-Net encoder start | Yes |
+| timm `convnext_tiny` (in12k_ft_in1k), ImageNet | Public weights | Tested, dropped | No |
+| timm `vit_large_patch16_dinov3.sat493m` (Meta) | DINOv3 License | Experimental encoder | No |
+| timm `samvit_base_patch16.sa1b` (Meta) | Apache 2.0 | Experimental encoder | No |
+
+**No test-area road labels were used.** Nothing here downloads OpenStreetMap, fAIr or
+any other vector data for the test imagery, and test tiles are not matched or
+geolocated. The organisers list SROADEX as allowed, but it is not used.
+
+## Method
+
+1. **Input.** Tiles are upsampled from 256 to 512 px so thin roads cover more pixels.
+2. **Model.** U-Net with scSE attention and an EfficientNet-B4 encoder. It predicts two
+   maps: a 2.5 m wide road band and a thinner centreline core. Widths are set in metres
+   using `metres_per_pixel`.
+3. **Loss.** BCE + Dice + soft-clDice. clDice rewards connected centrelines.
+4. **Pretraining.** The model trains on 67,703 SpaceNet 3 tiles, then fine-tunes on the
+   challenge tiles.
+5. **Validation.** 3 folds. Tiles are grouped in blocks of 200 consecutive IDs, so
+   tiles likely to be neighbours stay in the same fold.
+6. **Prediction.** The 3 fold models are averaged, each with 8 flips and rotations.
+7. **Lines from predictions.** Threshold at 0.3, thin to a skeleton, trace it as a graph,
+   remove short spurs, join gaps up to 15 m, snap loose ends to the side of a road within
+   8 m, extend ends to the tile border within 8 m, and simplify. Settings are in
+   `configs/post_t3_tj8.json`.
+
+The 0.3 threshold was chosen from public leaderboard feedback: local tuning preferred 0.4,
+which broke roads apart and scored lower.
+
+## Results
+
+| Submission | Public score | Centreline F1 | APLS | TOPO F1 |
+| --- | --- | --- | --- | --- |
+| Thin 2.5 m targets, no SpaceNet (`w25_ensemble`) | 0.52310 | 0.5499 | 0.5281 | 0.4486 |
+| Khartoum pretraining (`sn3_ensemble`) | 0.53129 | 0.5532 | 0.5353 | 0.4705 |
+| 4-city pretraining, threshold 0.4 (`sn3all_ensemble`) | 0.52826 | 0.5595 | 0.5285 | 0.4498 |
+| **4-city, threshold 0.3, T-junctions 8 m (`sn3all_t3_tj8`)** | **0.53838** | 0.5592 | 0.5324 | 0.4953 |
+| 4-city, threshold 0.3, T-junctions 15 m, hysteresis (`sn3all_t3_tj15_hys2`) | 0.53707 | 0.5544 | 0.5269 | 0.5090 |
+
+Local fold F1 of the best model: 0.4995, 0.4938, 0.4991.
 
 ## Setup
 
+Used: Windows 11, Python 3.11.5, NVIDIA RTX 3070 Laptop GPU (8 GB), CUDA 12.4 build of PyTorch.
+
 ```powershell
-py -3 -m venv --system-site-packages .venv
+py -3.11 -m venv .venv
+```
+```powershell
+.\.venv\Scripts\python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
+```
+```powershell
 .\.venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-Download `HOTOSM_Train.zip`, `HOTOSM_Test.zip` and `SampleSubmission.csv` from the
-Zindi Data tab and extract them all into `data/` (images may sit in any subfolder).
+Download `HOTOSM_Train.zip`, `HOTOSM_Test.zip` and `SampleSubmission.csv` from the Zindi Data
+tab and extract them into `data/`. Images can be in any subfolder.
 
-## Run
+## Reproduce the best submission
+
+### A. From the saved weights (recommended for code review)
+
+Put the three fold checkpoints in `outputs/sn3all_ft/`. They are not in git because of
+their size.
 
 ```powershell
-# quick sanity run (a few minutes)
-.\.venv\Scripts\python train.py --limit 600 --epochs 3 --workers 0
-# full: one run per fold
-.\.venv\Scripts\python train.py --fold 0 --epochs 30
-.\.venv\Scripts\python train.py --fold 1 --epochs 30
-.\.venv\Scripts\python train.py --fold 2 --epochs 30
-# tune post-processing on out-of-fold predictions
-.\.venv\Scripts\python tune_post.py
-# optional: pretrain on SpaceNet 3 Khartoum roads (CC BY-SA 4.0, organiser-approved)
-# download SN3_roads_train_AOI_5_Khartoum.tar.gz from the public spacenet-dataset S3 bucket,
-# extract PS-RGB/ and geojson_roads/, then:
-.\.venv\Scripts\python scripts\prep_spacenet.py --src <AOI_5_Khartoum> --out <sn3_tiles>
-.\.venv\Scripts\python train.py --data <sn3_tiles> --full --epochs 12 --width_m 2.5 --out outputs/sn3pre
-.\.venv\Scripts\python train.py --fold 0 --epochs 16 --width_m 2.5 --init outputs/sn3pre/unet_tu-efficientnet_b4_512_full_s42.pth --out outputs/sn3ft
-# predict with every checkpoint in outputs/
-.\.venv\Scripts\python predict.py --out outputs/submission.csv
+.\.venv\Scripts\python predict.py --ckpts outputs/sn3all_ft/unet_tu-efficientnet_b4_512_f0_s42.pth outputs/sn3all_ft/unet_tu-efficientnet_b4_512_f1_s42.pth outputs/sn3all_ft/unet_tu-efficientnet_b4_512_f2_s42.pth --post configs/post_t3_tj8.json --bs 8 --save_probs outputs/sn3all_ft/test_probs.npz --out outputs/check.csv
+```
+```powershell
+.\.venv\Scripts\python predict.py --load_probs outputs/sn3all_ft/test_probs.npz --post configs/post_t3_tj8.json --out outputs/submission_sn3all_t3_tj8.csv
 ```
 
-Other encoders worth adding to the ensemble: `tu-convnext_small`,
-`tu-regnety_040`, `tu-efficientnetv2_m`; also `--arch unetpp`.
+The second command is how the submitted file was written. SHA-256 of that file:
+`65f2a481c06705a57d17990861fd75946e1466fbfa7b72ef0dd701c3d4ca5c92`.
+
+### B. Train from scratch
+
+**1. SpaceNet tiles.** From the public `spacenet-dataset` S3 bucket, get the SpaceNet 3 training
+archives for `AOI_2_Vegas`, `AOI_3_Paris`, `AOI_4_Shanghai` and `AOI_5_Khartoum`. Only the
+`PS-RGB` and `geojson_roads` folders are needed.
+
+```powershell
+.\.venv\Scripts\python scripts/prep_spacenet.py --src spacenet3/AOI_5_Khartoum --out sn3_all/khartoum --prefix SN3K
+```
+```powershell
+.\.venv\Scripts\python scripts/prep_spacenet.py --src spacenet3/AOI_3_Paris --out sn3_all/paris --prefix SN3P
+```
+```powershell
+.\.venv\Scripts\python scripts/prep_spacenet.py --src spacenet3/AOI_4_Shanghai --out sn3_all/shanghai --prefix SN3S
+```
+```powershell
+.\.venv\Scripts\python scripts/prep_spacenet.py --src spacenet3/AOI_2_Vegas --out sn3_all/vegas --prefix SN3V
+```
+```powershell
+.\.venv\Scripts\python scripts/merge_tiles.py sn3_all
+```
+
+Expected: 4 cities, 67,703 tiles.
+
+**2. Pretrain** (about 4 hours). The original run was scheduled for 4 epochs but was interrupted after
+3, and the epoch-3 weights were used. `--stop_after 3` repeats that.
+
+```powershell
+.\.venv\Scripts\python train.py --data sn3_all --full --epochs 4 --stop_after 3 --workers 4 --width_m 2.5 --out outputs/sn3all_pre
+```
+
+**3. Fine-tune 3 folds** (about 1 h 45 min each). Run once with each of `--fold 0`, `1` and `2`:
+
+```powershell
+.\.venv\Scripts\python train.py --fold 0 --epochs 16 --workers 3 --width_m 2.5 --init outputs/sn3all_pre/unet_tu-efficientnet_b4_512_full_s42.pth --out outputs/sn3all_ft
+```
+
+**4. Predict** as in section A.
+
+### Reproducibility
+
+Seeds are fixed at 42. The submitted models were trained with `cudnn.benchmark` on, so
+retraining gives close but not identical weights. Use the saved weights for an exact check.
+New runs can add `--deterministic`, which is slower.
+
+## Experimental models
+
+Neither is part of a submission yet. Each trains fold 0 first and has to beat the current 0.4995 F1.
+
+| Model | Command options | Fold 0 F1 |
+| --- | --- | --- |
+| DINOv3 ViT-L satellite | `--arch dinoroad --encoder vit_large_patch16_dinov3 --epochs 12 --bs 4 --enc_lr_mult 0.1` | training |
+| SAM ViT-B | `--arch samroad --encoder samvit_base_patch16 --epochs 12 --bs 4 --enc_lr_mult 0.1` | queued |
+
+Add `--state_dir <folder>` to save after every epoch and resume after an interruption.
 
 ## Files
 
-| file | role |
+| File | Role |
 | --- | --- |
-| `src/data.py` | CSV/WKT parsing, rasterising targets, dataset + augmentations |
-| `src/model.py` | model factory, BCE+Dice+clDice loss, TTA |
-| `src/graph.py` | probability map → cleaned polylines |
-| `src/metric.py` | local buffered-centreline F1, APLS proxy |
-| `train.py` / `tune_post.py` / `predict.py` | train a fold / tune post-proc / write submission |
-| `scripts/make_synthetic.py` | fake dataset for smoke tests |
+| `src/data.py` | CSV and WKT parsing, training targets, augmentation |
+| `src/model.py` | Models, loss, test-time augmentation |
+| `src/graph.py` | Probability map to road lines |
+| `src/metric.py` | Local centreline F1 and an approximate APLS |
+| `train.py` | Train one fold |
+| `tune_post.py` | Tune line extraction on validation predictions |
+| `predict.py` | Write a submission |
+| `configs/post_t3_tj8.json` | Line-extraction settings of the best submission |
+| `scripts/prep_spacenet.py`, `scripts/merge_tiles.py` | Prepare SpaceNet tiles |
+| `scripts/make_synthetic.py`, `scripts/bench.py` | Smoke-test data and speed test |
+
+## Before 12 December
+
+- [ ] Final model and score filled in, experimental section cleaned up
+- [ ] Final line-extraction settings saved in `configs/`
+- [ ] Final weights backed up in a second place
+- [ ] Section A run end to end in a fresh environment
+- [ ] Disclosure post on the forum matches the table above

@@ -95,6 +95,8 @@ def main():
     ap.add_argument("--full", action="store_true", help="train on all data (no validation)")
     ap.add_argument("--init", default=None, help="checkpoint to start from (e.g. SpaceNet pretraining)")
     ap.add_argument("--state_dir", default=None, help="save full training state here every epoch and resume from it")
+    ap.add_argument("--stop_after", type=int, default=0,
+                    help="stop after N epochs while keeping the --epochs LR schedule (use with --full)")
     ap.add_argument("--limit", type=int, default=0, help="debug: use only N tiles")
     a = ap.parse_args()
     seed_all(a.seed)
@@ -178,6 +180,8 @@ def main():
             torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
                         "scaler": scaler.state_dict(), "best": best, "log": log, "epoch": ep}, state + ".tmp")
             os.replace(state + ".tmp", state)
+        if a.stop_after and ep + 1 >= a.stop_after:
+            break
     if vl is not None:
         model.load_state_dict(torch.load(os.path.join(a.out, run + ".pth"), map_location=dev))
         final = evaluate(model, vl, va, dev, cfg, n_tta=8, save_probs=os.path.join(a.out, run + "_oof.npz"))
