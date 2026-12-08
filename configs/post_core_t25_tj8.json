@@ -1,0 +1,9 @@
+{
+ "thr": 0.25,
+ "spur_m": 3.0,
+ "gap_m": 15.0,
+ "edge_m": 8.0,
+ "alpha": 0.0,
+ "tjunc_m": 8.0,
+ "simplify_px": 0.4
+}

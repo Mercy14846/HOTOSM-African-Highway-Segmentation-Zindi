@@ -7,9 +7,10 @@ Extracts road centrelines from 256×256 aerial tiles and writes them as
 - Closes 13 December 2026, 22:55
 - Author: Mercy14846
 
-**Status (8 Dec 2026).** Best public score **0.5583** (centreline F1 0.5752, APLS 0.5588,
-TOPO F1 0.5153), from `submission_dino_f0_blend37_t3_tj8.csv`. It blends two models: 70% DINOv3
-and 30% U-Net. The steps below rebuild it.
+**Status (8 Dec 2026).** Best public score **0.56085** (centreline F1 0.5779, APLS 0.5606, TOPO F1 0.5186),
+from `submission_dino3_blend73_t3_tj8.csv`: 70% DINOv3 (3 folds) and 30% U-Net (3 folds). The steps below
+rebuild the fold 0 version of that blend (0.5583). For the 3-fold version, also train and predict DINOv3 folds 1 and 2,
+then blend as shown under "3-fold blend".
 
 **Backup without DINOv3:** the U-Net alone, `submission_sn3all_t3_tj8.csv`, scored 0.53838.
 
@@ -60,7 +61,8 @@ preferred 0.4, which broke roads apart and scored lower.
 | 4-city, threshold 0.3, T-junctions 8 m (`sn3all_t3_tj8`) | 0.53838 | 0.5592 | 0.5324 | 0.4953 |
 | 4-city, threshold 0.3, T-junctions 15 m, hysteresis (`sn3all_t3_tj15_hys2`) | 0.53707 | 0.5544 | 0.5269 | 0.5090 |
 | DINOv3 fold 0, threshold 0.4, T-junctions 8 m (`dino_f0_t4_tj8`) | 0.55579 | 0.5743 | 0.5574 | 0.5071 |
-| **70% DINOv3 fold 0 + 30% U-Net, threshold 0.3, T-junctions 8 m (`dino_f0_blend37_t3_tj8`)** | **0.5583** | 0.5752 | 0.5588 | 0.5153 |
+| 70% DINOv3 fold 0 + 30% U-Net, threshold 0.3, T-junctions 8 m (`dino_f0_blend37_t3_tj8`) | 0.5583 | 0.5752 | 0.5588 | 0.5153 |
+| **70% DINOv3 3 folds + 30% U-Net, threshold 0.3, T-junctions 8 m (`dino3_blend73_t3_tj8`)** | **0.56085** | 0.5779 | 0.5606 | 0.5186 |
 
 Local validation F1, with 8 flips and rotations:
 
@@ -69,7 +71,6 @@ Local validation F1, with 8 flips and rotations:
 | U-Net, 4-city pretraining | 0.4995 | 0.4938 | 0.4991 |
 | **DINOv3** | **0.5151** | **0.5001** | **0.5097** |
 
-A 3-fold DINOv3 version is being prepared.
 
 ## Setup
 
@@ -123,6 +124,20 @@ Put these checkpoints in place. They are not in git because of their size.
 
 SHA-256 of the submitted file:
 `7441883fbc988a166cce579cc1f5f04162289462f4ca8c33a82f0429d4bd258f`
+
+**3-fold blend (0.56085):** repeat step 1 for folds 1 and 2, saving `test_probs_f1.npz` and `test_probs_f2.npz`. Then:
+
+```powershell
+.\.venv\Scripts\python scripts/blend_probs.py --probs outputs/dino/test_probs_f0.npz outputs/dino/test_probs_f1.npz outputs/dino/test_probs_f2.npz --weights 0.34 0.33 0.33 --out outputs/dino/test_probs_3fold.npz
+```
+```powershell
+.\.venv\Scripts\python scripts/blend_probs.py --probs outputs/dino/test_probs_3fold.npz outputs/sn3all_ft/test_probs.npz --weights 0.7 0.3 --out outputs/dino/blend73_3fold.npz
+```
+```powershell
+.\.venv\Scripts\python predict.py --load_probs outputs/dino/blend73_3fold.npz --post configs/post_t3_tj8.json --out outputs/submission_dino3_blend73_t3_tj8.csv
+```
+
+SHA-256: `bfe667e6b28dc62b0ccd62c4b57ac7908f4b5b2e62858d6b2a5a6bfddf0dc053`
 
 **Backup submission (0.53838):** run step 2, then:
 

@@ -44,6 +44,16 @@ class BufferedF1:
         return {"precision": p, "recall": r, "f1": f}
 
 
+def _densify(line, step=2.0):
+    """Insert points so consecutive vertices are at most `step` px apart (original vertices kept)."""
+    p = np.asarray(line, float)
+    out = [p[:1]]
+    for a, b in zip(p[:-1], p[1:]):
+        n = max(1, int(np.ceil(np.hypot(*(b - a)) / step)))
+        out.append(a + (b - a) * (np.arange(1, n + 1) / n)[:, None])
+    return np.vstack(out)
+
+
 def _graph(lines):
     g = nx.Graph()
     for l in lines:
@@ -58,7 +68,7 @@ def apls_proxy(pred_lines, gt_lines, n_pairs: int = 30, snap_px: float = 8.0, se
     G = _graph(gt_lines)
     if G.number_of_nodes() < 2:
         return None
-    P = _graph(pred_lines)
+    P = _graph([_densify(l) for l in pred_lines])  # so GT nodes can snap anywhere along a predicted road
     if P.number_of_nodes() == 0:
         return 0.0
     rng = np.random.default_rng(seed)
