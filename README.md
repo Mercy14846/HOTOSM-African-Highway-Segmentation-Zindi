@@ -7,24 +7,22 @@ Extracts road centrelines from 256×256 aerial tiles and writes them as
 - Closes 13 December 2026, 22:55
 - Author: Mercy14846
 
-**Status (7 Dec 2026).** Documented submission: public score **0.53838**
-(centreline F1 0.5592, APLS 0.5324, TOPO F1 0.4953), from
-`submission_sn3all_t3_tj8.csv`. Everything below describes that submission unless
-it is marked *experimental*.
+**Status (8 Dec 2026).** Best public score **0.5583** (centreline F1 0.5752, APLS 0.5588,
+TOPO F1 0.5153), from `submission_dino_f0_blend37_t3_tj8.csv`. It blends two models: 70% DINOv3
+and 30% U-Net. The steps below rebuild it.
 
-**Newer best, still being developed:** a single DINOv3 fold scored **0.55579**. The method and
-steps below will switch to DINOv3 once its 3-fold version is final.
+**Backup without DINOv3:** the U-Net alone, `submission_sn3all_t3_tj8.csv`, scored 0.53838.
 
 ## Data and pretrained models
 
 | Source | Licence | Used for | In best submission |
 | --- | --- | --- | --- |
 | Challenge `Train` tiles | CC BY-SA 4.0 | Training and validation | Yes |
-| SpaceNet 3 Roads: Khartoum, Paris, Shanghai, Las Vegas | CC BY-SA 4.0 | Pretraining only | Yes |
+| SpaceNet 3 Roads: Khartoum, Paris, Shanghai, Las Vegas | CC BY-SA 4.0 | Pretraining the U-Net only | Yes |
 | timm `efficientnet_b4` (ra2_in1k), ImageNet | Public weights | U-Net encoder start | Yes |
 | timm `convnext_tiny` (in12k_ft_in1k), ImageNet | Public weights | Tested, dropped | No |
-| timm `vit_large_patch16_dinov3.sat493m` (Meta) | DINOv3 License | Experimental encoder | No |
-| timm `samvit_base_patch16.sa1b` (Meta) | Apache 2.0 | Experimental encoder | No |
+| timm `vit_large_patch16_dinov3.sat493m` (Meta) | DINOv3 License | DINOv3 encoder start | Yes |
+| timm `samvit_base_patch16.sa1b` (Meta) | Apache 2.0 | Tested, paused | No |
 
 **No test-area road labels were used.** Nothing here downloads OpenStreetMap, fAIr or
 any other vector data for the test imagery, and test tiles are not matched or
@@ -33,22 +31,24 @@ geolocated. The organisers list SROADEX as allowed, but it is not used.
 ## Method
 
 1. **Input.** Tiles are upsampled from 256 to 512 px so thin roads cover more pixels.
-2. **Model.** U-Net with scSE attention and an EfficientNet-B4 encoder. It predicts two
-   maps: a 2.5 m wide road band and a thinner centreline core. Widths are set in metres
-   using `metres_per_pixel`.
+2. **Two models.** Both predict the same two maps: a 2.5 m wide road band and a 1.5 m
+   centreline core, with widths set in metres using `metres_per_pixel`.
+   - **DINOv3:** a ViT-L encoder with satellite-pretrained weights. The first 12 of its 24 blocks stay
+     frozen. The decoder combines four encoder depths with a full-resolution branch.
+   - **U-Net:** an EfficientNet-B4 encoder with scSE attention, pretrained on 67,703
+     SpaceNet 3 tiles.
 3. **Loss.** BCE + Dice + soft-clDice. clDice rewards connected centrelines.
-4. **Pretraining.** The model trains on 67,703 SpaceNet 3 tiles, then fine-tunes on the
-   challenge tiles.
-5. **Validation.** 3 folds. Tiles are grouped in blocks of 200 consecutive IDs, so
+4. **Validation.** 3 folds. Tiles are grouped in blocks of 200 consecutive IDs, so
    tiles likely to be neighbours stay in the same fold.
-6. **Prediction.** The 3 fold models are averaged, each with 8 flips and rotations.
-7. **Lines from predictions.** Threshold at 0.3, thin to a skeleton, trace it as a graph,
+5. **Prediction.** Each model averages 8 flips and rotations. The U-Net also averages its
+   3 folds. The final map is 0.7 × DINOv3 (fold 0) + 0.3 × U-Net.
+6. **Lines from predictions.** Threshold at 0.3, thin to a skeleton, trace it as a graph,
    remove short spurs, join gaps up to 15 m, snap loose ends to the side of a road within
    8 m, extend ends to the tile border within 8 m, and simplify. Settings are in
    `configs/post_t3_tj8.json`.
 
-The 0.3 threshold was chosen from public leaderboard feedback: local tuning preferred 0.4,
-which broke roads apart and scored lower.
+The 0.3 threshold was chosen from public leaderboard feedback on the U-Net: local tuning
+preferred 0.4, which broke roads apart and scored lower.
 
 ## Results
 
@@ -57,11 +57,19 @@ which broke roads apart and scored lower.
 | Thin 2.5 m targets, no SpaceNet (`w25_ensemble`) | 0.52310 | 0.5499 | 0.5281 | 0.4486 |
 | Khartoum pretraining (`sn3_ensemble`) | 0.53129 | 0.5532 | 0.5353 | 0.4705 |
 | 4-city pretraining, threshold 0.4 (`sn3all_ensemble`) | 0.52826 | 0.5595 | 0.5285 | 0.4498 |
-| **4-city, threshold 0.3, T-junctions 8 m (`sn3all_t3_tj8`)** | **0.53838** | 0.5592 | 0.5324 | 0.4953 |
+| 4-city, threshold 0.3, T-junctions 8 m (`sn3all_t3_tj8`) | 0.53838 | 0.5592 | 0.5324 | 0.4953 |
 | 4-city, threshold 0.3, T-junctions 15 m, hysteresis (`sn3all_t3_tj15_hys2`) | 0.53707 | 0.5544 | 0.5269 | 0.5090 |
-| **DINOv3 fold 0, threshold 0.4, T-junctions 8 m (`dino_f0_t4_tj8`)** | **0.55579** | 0.5743 | 0.5574 | 0.5071 |
+| DINOv3 fold 0, threshold 0.4, T-junctions 8 m (`dino_f0_t4_tj8`) | 0.55579 | 0.5743 | 0.5574 | 0.5071 |
+| **70% DINOv3 fold 0 + 30% U-Net, threshold 0.3, T-junctions 8 m (`dino_f0_blend37_t3_tj8`)** | **0.5583** | 0.5752 | 0.5588 | 0.5153 |
 
-Local fold F1 of the best model: 0.4995, 0.4938, 0.4991.
+Local validation F1, with 8 flips and rotations:
+
+| Model | Fold 0 | Fold 1 | Fold 2 |
+| --- | --- | --- | --- |
+| U-Net, 4-city pretraining | 0.4995 | 0.4938 | 0.4991 |
+| **DINOv3** | **0.5151** | **0.5001** | **0.5097** |
+
+A 3-fold DINOv3 version is being prepared.
 
 ## Setup
 
@@ -84,18 +92,45 @@ tab and extract them into `data/`. Images can be in any subfolder.
 
 ### A. From the saved weights (recommended for code review)
 
-Put the three fold checkpoints in `outputs/sn3all_ft/`. They are not in git because of
-their size.
+Put these checkpoints in place. They are not in git because of their size.
+
+- `outputs/dino/dinoroad_vit_large_patch16_dinov3_512_f0_s42.pth`
+- `outputs/sn3all_ft/unet_tu-efficientnet_b4_512_f0_s42.pth`, and the same for `f1` and `f2`
+
+**1. DINOv3 predictions** (40 minutes or more on the laptop GPU):
 
 ```powershell
-.\.venv\Scripts\python predict.py --ckpts outputs/sn3all_ft/unet_tu-efficientnet_b4_512_f0_s42.pth outputs/sn3all_ft/unet_tu-efficientnet_b4_512_f1_s42.pth outputs/sn3all_ft/unet_tu-efficientnet_b4_512_f2_s42.pth --post configs/post_t3_tj8.json --bs 8 --save_probs outputs/sn3all_ft/test_probs.npz --out outputs/check.csv
+.\.venv\Scripts\python predict.py --ckpts outputs/dino/dinoroad_vit_large_patch16_dinov3_512_f0_s42.pth --post configs/post_t3_tj8.json --bs 8 --save_probs outputs/dino/test_probs_f0.npz --out outputs/check_dino.csv
 ```
+
+**2. U-Net predictions:**
+
+```powershell
+.\.venv\Scripts\python predict.py --ckpts outputs/sn3all_ft/unet_tu-efficientnet_b4_512_f0_s42.pth outputs/sn3all_ft/unet_tu-efficientnet_b4_512_f1_s42.pth outputs/sn3all_ft/unet_tu-efficientnet_b4_512_f2_s42.pth --post configs/post_t3_tj8.json --bs 8 --save_probs outputs/sn3all_ft/test_probs.npz --out outputs/check_unet.csv
+```
+
+**3. Blend them:**
+
+```powershell
+.\.venv\Scripts\python scripts/blend_probs.py --probs outputs/sn3all_ft/test_probs.npz outputs/dino/test_probs_f0.npz --weights 0.3 0.7 --out outputs/dino/blend37_f0.npz
+```
+
+**4. Write the submission:**
+
+```powershell
+.\.venv\Scripts\python predict.py --load_probs outputs/dino/blend37_f0.npz --post configs/post_t3_tj8.json --out outputs/submission_dino_f0_blend37_t3_tj8.csv
+```
+
+SHA-256 of the submitted file:
+`7441883fbc988a166cce579cc1f5f04162289462f4ca8c33a82f0429d4bd258f`
+
+**Backup submission (0.53838):** run step 2, then:
+
 ```powershell
 .\.venv\Scripts\python predict.py --load_probs outputs/sn3all_ft/test_probs.npz --post configs/post_t3_tj8.json --out outputs/submission_sn3all_t3_tj8.csv
 ```
 
-The second command is how the submitted file was written. SHA-256 of that file:
-`65f2a481c06705a57d17990861fd75946e1466fbfa7b72ef0dd701c3d4ca5c92`.
+SHA-256: `65f2a481c06705a57d17990861fd75946e1466fbfa7b72ef0dd701c3d4ca5c92`
 
 ### B. Train from scratch
 
@@ -121,20 +156,30 @@ archives for `AOI_2_Vegas`, `AOI_3_Paris`, `AOI_4_Shanghai` and `AOI_5_Khartoum`
 
 Expected: 4 cities, 67,703 tiles.
 
-**2. Pretrain** (about 4 hours). The original run was scheduled for 4 epochs but was interrupted after
+**2. Pretrain the U-Net** (about 4 hours). The original run was scheduled for 4 epochs but was interrupted after
 3, and the epoch-3 weights were used. `--stop_after 3` repeats that.
 
 ```powershell
 .\.venv\Scripts\python train.py --data sn3_all --full --epochs 4 --stop_after 3 --workers 4 --width_m 2.5 --out outputs/sn3all_pre
 ```
 
-**3. Fine-tune 3 folds** (about 1 h 45 min each). Run once with each of `--fold 0`, `1` and `2`:
+**3. Fine-tune the U-Net, 3 folds** (about 1 h 45 min each). Run once with each of `--fold 0`, `1` and `2`:
 
 ```powershell
 .\.venv\Scripts\python train.py --fold 0 --epochs 16 --workers 3 --width_m 2.5 --init outputs/sn3all_pre/unet_tu-efficientnet_b4_512_full_s42.pth --out outputs/sn3all_ft
 ```
 
-**4. Predict** as in section A.
+**4. Train DINOv3, fold 0** (about 4 hours). It starts from the public satellite weights, which download
+automatically (about 1.2 GB). It does not use SpaceNet.
+
+```powershell
+.\.venv\Scripts\python train.py --arch dinoroad --encoder vit_large_patch16_dinov3 --fold 0 --epochs 12 --bs 4 --lr 3e-4 --enc_lr_mult 0.1 --workers 3 --width_m 2.5 --out outputs/dino
+```
+
+Add `--state_dir <folder>` to save after every epoch and resume after an interruption. Use a separate
+folder for each experiment.
+
+**5. Predict** as in section A.
 
 ### Reproducibility
 
@@ -142,25 +187,12 @@ Seeds are fixed at 42. The submitted models were trained with `cudnn.benchmark` 
 retraining gives close but not identical weights. Use the saved weights for an exact check.
 New runs can add `--deterministic`, which is slower.
 
-## Experimental models
+## Other experiments
 
-Each trains fold 0 first and has to beat the current 0.4995 F1.
-
-| Model | Command options | Fold 0 F1 |
-| --- | --- | --- |
-| DINOv3 ViT-L satellite | `--arch dinoroad --encoder vit_large_patch16_dinov3 --epochs 12 --bs 4 --enc_lr_mult 0.1` | **0.5151** |
-| SAM ViT-B | `--arch samroad --encoder samvit_base_patch16 --epochs 12 --bs 4 --enc_lr_mult 0.1` | paused after 3 epochs |
-
-The DINOv3 fold 0 submission was written with:
-
-```powershell
-.\.venv\Scripts\python predict.py --ckpts outputs/dino/dinoroad_vit_large_patch16_dinov3_512_f0_s42.pth --post configs/post_t3_tj8.json --bs 8 --save_probs outputs/dino/test_probs_f0.npz --out outputs/submission_dino_f0.csv
-```
-```powershell
-.\.venv\Scripts\python predict.py --load_probs outputs/dino/test_probs_f0.npz --post configs/post_t4_tj8.json --out outputs/submission_dino_f0_t4_tj8.csv
-```
-
-Add `--state_dir <folder>` to save after every epoch and resume after an interruption.
+- **DINOv3 with SpaceNet pretraining:** next in the queue.
+- **SAM ViT-B** (`--arch samroad --encoder samvit_base_patch16`): paused after 3 epochs because it
+  was behind DINOv3 at the same stage.
+- **ConvNeXt-tiny U-Net:** dropped. Fold 0 F1 was 0.483.
 
 ## Files
 
@@ -173,13 +205,14 @@ Add `--state_dir <folder>` to save after every epoch and resume after an interru
 | `train.py` | Train one fold |
 | `tune_post.py` | Tune line extraction on validation predictions |
 | `predict.py` | Write a submission |
+| `scripts/blend_probs.py` | Blend saved predictions |
 | `configs/post_t3_tj8.json` | Line-extraction settings of the best submission |
 | `scripts/prep_spacenet.py`, `scripts/merge_tiles.py` | Prepare SpaceNet tiles |
 | `scripts/make_synthetic.py`, `scripts/bench.py` | Smoke-test data and speed test |
 
 ## Before 12 December
 
-- [ ] Final model and score filled in, experimental section cleaned up
+- [ ] Final model and score filled in, other experiments tidied up
 - [ ] Final line-extraction settings saved in `configs/`
 - [ ] Final weights backed up in a second place
 - [ ] Section A run end to end in a fresh environment
