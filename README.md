@@ -10,7 +10,7 @@ Extracts road centrelines from 256×256 aerial tiles and writes them as
 **Status (10 Dec 2026).** Best public score **0.563** (centreline F1 0.5803, APLS 0.5617, TOPO F1 0.5217),
 from `submission_dino3_blend73_core_t22_sp2_tj12.csv`: 70% DINOv3 (3 folds) and 30% U-Net (3 folds), with lines
 traced from the centreline core map at threshold 0.22 (`configs/post_core_t22_sp2_tj12.json`). Section A below
-rebuilds it. A fourth DINOv3 model trained on all tiles is in progress.
+rebuilds it.
 
 **Backup without DINOv3:** the U-Net alone, `submission_sn3all_t3_tj8.csv`, scored 0.53838.
 
@@ -68,6 +68,7 @@ leaderboard.
 | 70% DINOv3 3 folds + 30% U-Net, threshold 0.3, T-junctions 8 m (`dino3_blend73_t3_tj8`) | 0.56085 | 0.5779 | 0.5606 | 0.5186 |
 | Same blend, core map, threshold 0.25, simplify 0.4 (`dino3_blend73_core_t25_tj8`) | 0.56174 | | | |
 | **Same blend, core map, threshold 0.22, spurs 2 m, T-junctions 12 m (`dino3_blend73_core_t22_sp2_tj12`)** | **0.563** | 0.5803 | 0.5617 | 0.5217 |
+| 4 DINOv3 (3 folds + all tiles) 70% + U-Net 30%, same settings (`dino4_blend73_core_t22_sp2_tj12`) | 0.56273 | 0.5795 | 0.5584 | 0.5273 |
 
 Local validation F1, with 8 flips and rotations:
 
@@ -223,7 +224,8 @@ New runs can add `--deterministic`, which is slower.
 
 ## Other experiments
 
-- **DINOv3 on all tiles** (`--full`, 12 epochs): training now, to be blended as a fourth DINOv3 model.
+- **DINOv3 on all tiles** (`--full`, 12 epochs, `--state_dir` to resume): blended as a fourth DINOv3
+  model it scored 0.56273, level with the 3-fold blend (0.563), so it is not in the best submission.
 - **DINOv3 with SpaceNet pretraining:** fold 0 gained only 0.001 local F1 and lowered APLS when
   blended, so it was dropped.
 - **SAM ViT-B** (`--arch samroad --encoder samvit_base_patch16`): paused after 3 epochs because it
