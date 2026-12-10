@@ -7,10 +7,10 @@ Extracts road centrelines from 256×256 aerial tiles and writes them as
 - Closes 13 December 2026, 22:55
 - Author: Mercy14846
 
-**Status (8 Dec 2026).** Best public score **0.56085** (centreline F1 0.5779, APLS 0.5606, TOPO F1 0.5186),
-from `submission_dino3_blend73_t3_tj8.csv`: 70% DINOv3 (3 folds) and 30% U-Net (3 folds). The steps below
-rebuild the fold 0 version of that blend (0.5583). For the 3-fold version, also train and predict DINOv3 folds 1 and 2,
-then blend as shown under "3-fold blend".
+**Status (10 Dec 2026).** Best public score **0.563** (centreline F1 0.5803, APLS 0.5617, TOPO F1 0.5217),
+from `submission_dino3_blend73_core_t22_sp2_tj12.csv`: 70% DINOv3 (3 folds) and 30% U-Net (3 folds), with lines
+traced from the centreline core map at threshold 0.22 (`configs/post_core_t22_sp2_tj12.json`). Section A below
+rebuilds it. A fourth DINOv3 model trained on all tiles is in progress.
 
 **Backup without DINOv3:** the U-Net alone, `submission_sn3all_t3_tj8.csv`, scored 0.53838.
 
@@ -41,15 +41,18 @@ geolocated. The organisers list SROADEX as allowed, but it is not used.
 3. **Loss.** BCE + Dice + soft-clDice. clDice rewards connected centrelines.
 4. **Validation.** 3 folds. Tiles are grouped in blocks of 200 consecutive IDs, so
    tiles likely to be neighbours stay in the same fold.
-5. **Prediction.** Each model averages 8 flips and rotations. The U-Net also averages its
-   3 folds. The final map is 0.7 × DINOv3 (fold 0) + 0.3 × U-Net.
-6. **Lines from predictions.** Threshold at 0.3, thin to a skeleton, trace it as a graph,
-   remove short spurs, join gaps up to 15 m, snap loose ends to the side of a road within
-   8 m, extend ends to the tile border within 8 m, and simplify. Settings are in
-   `configs/post_t3_tj8.json`.
+5. **Prediction.** Each model averages 8 flips and rotations, and each architecture averages
+   its 3 folds. The final probabilities are 0.7 × DINOv3 + 0.3 × U-Net.
+6. **Lines from predictions.** Use the centreline core map only, threshold at 0.22, thin to a
+   skeleton, trace it as a graph, remove spurs under 2 m, join gaps up to 15 m, snap loose
+   ends to the side of a road within 12 m (splitting that road so the joint is a graph node),
+   extend ends to the tile border within 8 m, and simplify with a 0.4 px tolerance. Settings
+   are in `configs/post_core_t22_sp2_tj12.json`.
 
-The 0.3 threshold was chosen from public leaderboard feedback on the U-Net: local tuning
-preferred 0.4, which broke roads apart and scored lower.
+The low threshold was chosen from public leaderboard feedback: local tuning preferred 0.4,
+which broke roads apart and lowered APLS and TOPO. The local APLS estimate was later fixed
+(predicted lines are now densified every 2 px before matching) and now agrees with the
+leaderboard.
 
 ## Results
 
@@ -62,7 +65,9 @@ preferred 0.4, which broke roads apart and scored lower.
 | 4-city, threshold 0.3, T-junctions 15 m, hysteresis (`sn3all_t3_tj15_hys2`) | 0.53707 | 0.5544 | 0.5269 | 0.5090 |
 | DINOv3 fold 0, threshold 0.4, T-junctions 8 m (`dino_f0_t4_tj8`) | 0.55579 | 0.5743 | 0.5574 | 0.5071 |
 | 70% DINOv3 fold 0 + 30% U-Net, threshold 0.3, T-junctions 8 m (`dino_f0_blend37_t3_tj8`) | 0.5583 | 0.5752 | 0.5588 | 0.5153 |
-| **70% DINOv3 3 folds + 30% U-Net, threshold 0.3, T-junctions 8 m (`dino3_blend73_t3_tj8`)** | **0.56085** | 0.5779 | 0.5606 | 0.5186 |
+| 70% DINOv3 3 folds + 30% U-Net, threshold 0.3, T-junctions 8 m (`dino3_blend73_t3_tj8`) | 0.56085 | 0.5779 | 0.5606 | 0.5186 |
+| Same blend, core map, threshold 0.25, simplify 0.4 (`dino3_blend73_core_t25_tj8`) | 0.56174 | | | |
+| **Same blend, core map, threshold 0.22, spurs 2 m, T-junctions 12 m (`dino3_blend73_core_t22_sp2_tj12`)** | **0.563** | 0.5803 | 0.5617 | 0.5217 |
 
 Local validation F1, with 8 flips and rotations:
 
@@ -95,8 +100,11 @@ tab and extract them into `data/`. Images can be in any subfolder.
 
 Put these checkpoints in place. They are not in git because of their size.
 
-- `outputs/dino/dinoroad_vit_large_patch16_dinov3_512_f0_s42.pth`
+- `outputs/dino/dinoroad_vit_large_patch16_dinov3_512_f0_s42.pth`, and the same for `f1` and `f2`
 - `outputs/sn3all_ft/unet_tu-efficientnet_b4_512_f0_s42.pth`, and the same for `f1` and `f2`
+
+Steps 1–4 rebuild the fold 0 blend (0.5583). "3-fold blend" then builds 0.56085, and
+"Best submission" builds 0.563 from the same saved predictions.
 
 **1. DINOv3 predictions** (40 minutes or more on the laptop GPU):
 
@@ -138,6 +146,17 @@ SHA-256 of the submitted file:
 ```
 
 SHA-256: `bfe667e6b28dc62b0ccd62c4b57ac7908f4b5b2e62858d6b2a5a6bfddf0dc053`
+
+**Best submission (0.563):** same blended predictions, new line extraction:
+
+```powershell
+.\.venv\Scripts\python predict.py --load_probs outputs/dino/blend73_3fold.npz --post configs/post_core_t22_sp2_tj12.json --out outputs/submission_dino3_blend73_core_t22_sp2_tj12.csv
+```
+
+SHA-256: `e1fedd0d6ce554a66cfe016d09d5369d3b5bf3c310fbb4f05c0fdee594ea7241`
+
+The 0.56174 file uses `configs/post_core_t25_tj8.json` instead. SHA-256:
+`80a7ed60990df1474e9277b6a3778cf3cfada65c262cea425e8dd7f6b35f8943`
 
 **Backup submission (0.53838):** run step 2, then:
 
@@ -184,7 +203,7 @@ Expected: 4 cities, 67,703 tiles.
 .\.venv\Scripts\python train.py --fold 0 --epochs 16 --workers 3 --width_m 2.5 --init outputs/sn3all_pre/unet_tu-efficientnet_b4_512_full_s42.pth --out outputs/sn3all_ft
 ```
 
-**4. Train DINOv3, fold 0** (about 4 hours). It starts from the public satellite weights, which download
+**4. Train DINOv3, folds 0, 1 and 2** (about 4 hours each; run with each `--fold`). It starts from the public satellite weights, which download
 automatically (about 1.2 GB). It does not use SpaceNet.
 
 ```powershell
@@ -204,7 +223,9 @@ New runs can add `--deterministic`, which is slower.
 
 ## Other experiments
 
-- **DINOv3 with SpaceNet pretraining:** next in the queue.
+- **DINOv3 on all tiles** (`--full`, 12 epochs): training now, to be blended as a fourth DINOv3 model.
+- **DINOv3 with SpaceNet pretraining:** fold 0 gained only 0.001 local F1 and lowered APLS when
+  blended, so it was dropped.
 - **SAM ViT-B** (`--arch samroad --encoder samvit_base_patch16`): paused after 3 epochs because it
   was behind DINOv3 at the same stage.
 - **ConvNeXt-tiny U-Net:** dropped. Fold 0 F1 was 0.483.
@@ -221,14 +242,15 @@ New runs can add `--deterministic`, which is slower.
 | `tune_post.py` | Tune line extraction on validation predictions |
 | `predict.py` | Write a submission |
 | `scripts/blend_probs.py` | Blend saved predictions |
-| `configs/post_t3_tj8.json` | Line-extraction settings of the best submission |
+| `configs/post_core_t22_sp2_tj12.json` | Line-extraction settings of the best submission |
+| `configs/post_t3_tj8.json`, `post_core_t25_tj8.json`, `post_t4_tj8.json` | Settings of earlier submissions |
 | `scripts/prep_spacenet.py`, `scripts/merge_tiles.py` | Prepare SpaceNet tiles |
 | `scripts/make_synthetic.py`, `scripts/bench.py` | Smoke-test data and speed test |
 
 ## Before 12 December
 
 - [ ] Final model and score filled in, other experiments tidied up
-- [ ] Final line-extraction settings saved in `configs/`
+- [x] Final line-extraction settings saved in `configs/` (current best; update if the 4-model blend wins)
 - [ ] Final weights backed up in a second place
 - [ ] Section A run end to end in a fresh environment
 - [ ] Disclosure post on the forum matches the table above
