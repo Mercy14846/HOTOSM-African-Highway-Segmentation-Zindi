@@ -19,6 +19,18 @@ in tile pixel coordinates.
 Both can be rebuilt from the saved weights (section "Reproduce", part A). The SHA-256 of each
 file is given there.
 
+## Notebooks (quickest way to review)
+
+| Notebook | What it does |
+| --- | --- |
+| [`notebooks/2_predict_and_submit.ipynb`](notebooks/2_predict_and_submit.ipynb) | Rebuilds both final submissions from the six saved checkpoints, checks rows, IDs and SHA-256 against the uploaded files, and plots predictions on test tiles |
+| [`notebooks/1_train.ipynb`](notebooks/1_train.ipynb) | Trains every model: SpaceNet preparation, U-Net pretraining and fine-tuning, DINOv3 folds, then shows the validation scores |
+
+The notebooks call the same scripts as the commands below, so both routes give identical
+results. Each step is skipped when its output already exists, so a notebook can be re-run after an
+interruption. They are saved with the outputs of a full run, so the results can be read without
+running anything.
+
 ## Data and pretrained models
 
 | Source | Licence | Used for | In main | In backup |
@@ -108,6 +120,12 @@ py -3.11 -m venv .venv
 ```
 ```powershell
 .\.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+For the notebooks, also install Jupyter and matplotlib:
+
+```powershell
+.\.venv\Scripts\python -m pip install jupyterlab matplotlib
 ```
 
 Download `HOTOSM_Train.zip`, `HOTOSM_Test.zip` and `SampleSubmission.csv` from the Zindi Data tab
@@ -248,6 +266,7 @@ gives close but not identical weights; use the saved weights for an exact check.
 
 | File | Role |
 | --- | --- |
+| `notebooks/1_train.ipynb`, `notebooks/2_predict_and_submit.ipynb` | Step-by-step training and submission notebooks |
 | `src/data.py` | CSV and WKT parsing, training targets, augmentation |
 | `src/model.py` | Models (U-Net, DINOv3, SAM), loss, test-time augmentation |
 | `src/graph.py` | Probability map to road lines |
