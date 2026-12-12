@@ -69,6 +69,7 @@ leaderboard.
 | Same blend, core map, threshold 0.25, simplify 0.4 (`dino3_blend73_core_t25_tj8`) | 0.56174 | | | |
 | **Same blend, core map, threshold 0.22, spurs 2 m, T-junctions 12 m (`dino3_blend73_core_t22_sp2_tj12`)** | **0.563** | 0.5803 | 0.5617 | 0.5217 |
 | 4 DINOv3 (3 folds + all tiles) 70% + U-Net 30%, same settings (`dino4_blend73_core_t22_sp2_tj12`) | 0.56273 | 0.5795 | 0.5584 | 0.5273 |
+| 3-fold blend, core map, threshold 0.19, spurs 1 m (`dino3_blend73_core_t19_sp1_tj12`) | 0.56264 | 0.5788 | 0.5586 | 0.5283 |
 
 Local validation F1, with 8 flips and rotations:
 
@@ -228,6 +229,11 @@ New runs can add `--deterministic`, which is slower.
   model it scored 0.56273, level with the 3-fold blend (0.563), so it is not in the best submission.
 - **DINOv3 with SpaceNet pretraining:** fold 0 gained only 0.001 local F1 and lowered APLS when
   blended, so it was dropped.
+- **Larger inputs at prediction time** (640 px for a model trained at 512): lower local F1 and APLS, dropped.
+- **DINOv3 trained at 768 px** (fold 0, 8 epochs, `--size 768 --bs 2 --lr 2e-4`): validation F1 0.5125 against
+  0.5151 at 512 px, and adding it to the blend lowered the local APLS estimate, so it was not submitted.
+- **Line settings around the best:** threshold 0.19 and 1 m spurs looked better locally but scored 0.56264,
+  level with 0.563. Blend weights of 0.6 or 0.8 for DINOv3 were worse locally than 0.7.
 - **SAM ViT-B** (`--arch samroad --encoder samvit_base_patch16`): paused after 3 epochs because it
   was behind DINOv3 at the same stage.
 - **ConvNeXt-tiny U-Net:** dropped. Fold 0 F1 was 0.483.
