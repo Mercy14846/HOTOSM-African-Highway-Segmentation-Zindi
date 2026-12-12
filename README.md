@@ -31,6 +31,11 @@ results. Each step is skipped when its output already exists, so a notebook can 
 interruption. They are saved with the outputs of a full run, so the results can be read without
 running anything.
 
+**Use the project environment as the notebook kernel.** In VS Code: kernel picker (top right) →
+Select Another Kernel → Python Environments → `.venv`. In Jupyter, start it from the environment:
+`.\.venv\Scripts\python -m jupyter lab`. With any other Python the first cell stops and names the
+missing packages.
+
 ## Data and pretrained models
 
 | Source | Licence | Used for | In main | In backup |
