@@ -33,8 +33,8 @@ running anything.
 
 **Use the project environment as the notebook kernel.** In VS Code: kernel picker (top right) →
 Select Another Kernel → Python Environments → `.venv`. In Jupyter, start it from the environment:
-`.\.venv\Scripts\python -m jupyter lab`. With any other Python the first cell stops and names the
-missing packages.
+`.\.venv\Scripts\python -m jupyter lab`. If the notebook is opened with another Python 3.11 (for
+example Anaconda), the first cell switches to the `.venv` packages by itself.
 
 ## Data and pretrained models
 
